@@ -1,0 +1,173 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Master catch-all deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[A-Za-z0-9_.-]+$');
+    }
+
+    function isOwner(userId) {
+      return isEmailVerified() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        request.auth.token.email == 'savohere1@gmail.com' ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+      );
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isValidPlan(plan) {
+      return plan in ['free', 'starter', 'pro', 'premium', 'ultra'];
+    }
+
+    // User profile schema validator
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'plan', 'adCredits', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'plan', 'adCredits', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && isNonEmptyString(data.email, 254)
+        && isNonEmptyString(data.displayName, 120)
+        && isOptionalString(data.photoURL, 1024)
+        && data.role in ['user', 'admin']
+        && isValidPlan(data.plan)
+        && data.adCredits is number && data.adCredits >= 0 && data.adCredits <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemory(data, userId) {
+      return data.keys().hasAll(['userId', 'category', 'content', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'category', 'content', 'createdAt', 'updatedAt'])
+        && data.userId == userId
+        && data.category in ['preference', 'project', 'fact', 'instruction']
+        && isNonEmptyString(data.content, 4000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCreation(data, userId) {
+      return data.keys().hasAll(['userId', 'kind', 'model', 'prompt', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'kind', 'model', 'prompt', 'aspectRatio', 'summary', 'createdAt'])
+        && data.userId == userId
+        && data.kind in ['image', 'video', 'music', 'transcript']
+        && isNonEmptyString(data.model, 120)
+        && isNonEmptyString(data.prompt, 4000)
+        && isOptionalString(data.aspectRatio, 32)
+        && isOptionalString(data.summary, 2000)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBookmark(data, userId) {
+      return data.keys().hasAll(['userId', 'title', 'lat', 'lng', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'title', 'address', 'lat', 'lng', 'mapsUri', 'notes', 'createdAt'])
+        && data.userId == userId
+        && isNonEmptyString(data.title, 200)
+        && isOptionalString(data.address, 400)
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && isOptionalString(data.mapsUri, 1024)
+        && isOptionalString(data.notes, 1000)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGameScore(data) {
+      return data.keys().hasAll(['userId', 'playerName', 'score', 'wave', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'playerName', 'score', 'wave', 'createdAt'])
+        && data.userId == request.auth.uid
+        && isNonEmptyString(data.playerName, 80)
+        && data.score is number && data.score >= 0 && data.score <= 100000000
+        && data.wave is number && data.wave >= 1 && data.wave <= 9999
+        && data.createdAt is timestamp;
+    }
+
+    // Connection check doc (read-only ping)
+    match /test/connection {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(request.resource.data, userId)
+        && request.resource.data.role == 'user'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(request.resource.data, userId)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (request.resource.data.role == resource.data.role || isAdmin());
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /memories/{memoryId} {
+        allow get, list: if isValidId(userId) && isValidId(memoryId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(memoryId) && isOwner(userId)
+          && isValidMemory(request.resource.data, userId)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(memoryId) && isOwner(userId)
+          && isValidMemory(request.resource.data, userId)
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isValidId(userId) && isValidId(memoryId) && isOwner(userId);
+      }
+
+      match /creations/{creationId} {
+        allow get, list: if isValidId(userId) && isValidId(creationId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(creationId) && isOwner(userId)
+          && isValidCreation(request.resource.data, userId)
+          && request.resource.data.createdAt == request.time;
+        allow delete: if isValidId(userId) && isValidId(creationId) && isOwner(userId);
+      }
+
+      match /bookmarks/{bookmarkId} {
+        allow get, list: if isValidId(userId) && isValidId(bookmarkId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(bookmarkId) && isOwner(userId)
+          && isValidBookmark(request.resource.data, userId)
+          && request.resource.data.createdAt == request.time;
+        allow delete: if isValidId(userId) && isValidId(bookmarkId) && isOwner(userId);
+      }
+    }
+
+    match /gameScores/{scoreId} {
+      allow get, list: if isValidId(scoreId) && isEmailVerified();
+      allow create: if isValidId(scoreId) && isEmailVerified()
+        && isValidGameScore(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow delete: if isValidId(scoreId) && isEmailVerified()
+        && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+  }
+}

@@ -1,0 +1,103 @@
+{
+  "entities": {
+    "UserProfileDoc": {
+      "title": "UserProfile",
+      "description": "Authenticated Nexora AI user profile, plan, and Ad Credits balance.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "plan": { "type": "string", "enum": ["free", "starter", "pro", "premium", "ultra"] },
+        "adCredits": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "plan", "adCredits", "createdAt", "updatedAt"]
+    },
+    "UserMemoryDoc": {
+      "title": "UserMemory",
+      "description": "Long-term personal memory item owned by a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string", "enum": ["preference", "project", "fact", "instruction"] },
+        "content": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "content", "createdAt", "updatedAt"]
+    },
+    "CreationDoc": {
+      "title": "MediaCreation",
+      "description": "Metadata for generated image, video, music, or audio transcription creation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "kind": { "type": "string", "enum": ["image", "video", "music", "transcript"] },
+        "model": { "type": "string" },
+        "prompt": { "type": "string" },
+        "aspectRatio": { "type": "string" },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "kind", "model", "prompt", "createdAt"]
+    },
+    "MapBookmarkDoc": {
+      "title": "MapBookmark",
+      "description": "Saved Google Maps location pinned by the user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "address": { "type": "string" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "mapsUri": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "lat", "lng", "createdAt"]
+    },
+    "GameScoreDoc": {
+      "title": "GameScore",
+      "description": "Arcade game high score entry for Nexora Starfall.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "playerName": { "type": "string" },
+        "score": { "type": "number" },
+        "wave": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "playerName", "score", "wave", "createdAt"]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfileDoc" },
+      "description": "Private user profile document"
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/UserMemoryDoc" },
+      "description": "User-owned long-term AI memories"
+    },
+    "/users/{userId}/creations/{creationId}": {
+      "schema": { "$ref": "#/entities/CreationDoc" },
+      "description": "User-owned creative studio history"
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/MapBookmarkDoc" },
+      "description": "User-owned map bookmarks"
+    },
+    "/gameScores/{scoreId}": {
+      "schema": { "$ref": "#/entities/GameScoreDoc" },
+      "description": "Shared Nexora Starfall leaderboard scores"
+    }
+  }
+}
